@@ -275,13 +275,6 @@ TreeDocument::NodeElement TreeDocument::NodeElement::insertTreeFromDocument(
       "Cannot insert tree '" + tree_name + "' because document doesn't specify a tree with that name.");
   }
 
-  if (auto_register_nodes) {
-    // We register all associated node plugins beforehand, so that the user doesn't have to do that manually. This
-    // means, that also potentially unused nodes are available and registered with the factory. This seems unnecessary,
-    // but it's very convenient and the performance probably doesn't suffer too much.
-    doc_ptr_->registerNodes(doc.getRequiredNodeManifest(tree_name), false);
-  }
-
   // List including the target tree name and the names of its dependencies (Trees required by SubTree nodes)
   std::set<std::string> required_tree_names = {tree_name};
 
@@ -308,6 +301,14 @@ TreeDocument::NodeElement TreeDocument::NodeElement::insertTreeFromDocument(
     return false;
   };
   other_tree.deepApplyConst(collect_dependency_tree_names);
+
+  if (auto_register_nodes) {
+    // We register the node plugins required by the target tree and all of its dependencies beforehand, so that the user
+    // doesn't have to do that manually.
+    for (const std::string & name : required_tree_names) {
+      doc_ptr_->registerNodes(doc.getRequiredNodeManifest(name), false);
+    }
+  }
 
   // Verify that all child nodes of the trees listed in required_tree_names are known to the builder
   ConstDeepApplyCallback apply = [available_names = doc_ptr_->getRegisteredNodeNames(true)](const NodeElement & ele) {
@@ -383,7 +384,9 @@ TreeDocument::NodeElement TreeDocument::NodeElement::insertTreeFromResource(
   bool auto_register_nodes)
 {
   TreeDocument insert_doc(doc_ptr_->format_version_, doc_ptr_->tree_node_loader_ptr_);
-  insert_doc.mergeFile(resource.build_request_file_path_);
+  // Merge the resource (not only its file), so that the nodes of the resource's node manifest are known when the
+  // required node manifest of the inserted tree is assembled.
+  insert_doc.mergeResource(resource, false, auto_register_nodes);
   return insertTreeFromDocument(insert_doc, tree_name, before_this, auto_register_nodes);
 }
 
@@ -1129,6 +1132,28 @@ TreeDocument & TreeDocument::mergeTreeDocument(
   }
   std::set<std::string> include_stack;
   return mergeTreeDocumentImpl(static_cast<const XMLDocument &>(other), adopt_root_tree, include_stack);
+}
+
+TreeDocument & TreeDocument::updateTrees(const TreeDocument & other, bool adopt_root_tree)
+{
+  const std::vector<std::string> other_tree_names = other.getAllTreeNames();
+  auto remove_replaced_trees = [&other_tree_names](TreeDocument & doc) {
+    for (const std::string & name : other_tree_names) {
+      if (doc.hasTreeName(name)) doc.removeTree(name);
+    }
+  };
+
+  // Try the merge on a copy first, so that a failure leaves this document unchanged
+  {
+    TreeDocument trial(format_version_, tree_node_loader_ptr_);
+    trial.registerNodes(registered_nodes_manifest_, false);
+    trial.mergeTreeDocument(*this, true, false);
+    remove_replaced_trees(trial);
+    trial.mergeTreeDocument(other, adopt_root_tree, true);
+  }
+
+  remove_replaced_trees(*this);
+  return mergeTreeDocument(other, adopt_root_tree, true);
 }
 
 TreeDocument & TreeDocument::mergeString(const std::string & tree_str, bool adopt_root_tree)
