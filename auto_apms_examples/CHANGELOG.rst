@@ -2,6 +2,12 @@
 Changelog for package auto_apms_examples
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.8.0 (2026-12-17)
+------------------
+* Clean build on all distros: warnings and plugins.xml escaping
+* Contributors: Robin Müller
+
+
 1.7.0 (2026-10-16)
 ------------------
 
