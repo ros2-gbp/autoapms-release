@@ -14,8 +14,10 @@
 
 import argparse
 import inspect
+import sys
 
 from rclpy.logging import LoggingSeverity, get_logging_severity_from_string
+from auto_apms_interfaces.action import StartTreeExecutor
 from auto_apms_behavior_tree.resources import get_behavior_build_handler_plugins
 from auto_apms_behavior_tree_core.resources import NodeManifestResource, get_node_manifest_resource_identities
 from auto_apms_behavior_tree.scripting import sync_run_generic_behavior_with_executor, find_start_tree_executor_actions
@@ -29,6 +31,8 @@ from ..api import (
 
 class SendVerb(VerbExtension):
     """
+    Deprecated: use 'ros2 behavior run --executor <executor>' (or --start-action <action>) instead.
+
     Send a behavior to a running executor and start executing.
 
     There are multiple ways to define the behavior to send:
@@ -68,10 +72,12 @@ class SendVerb(VerbExtension):
         build_handler_arg = parser.add_argument(
             "--build-handler",
             type=str,
-            help="Build handler to load. If a behavior resource identity is given as a positional argument, override the associated build handler",
+            help="Build handler for this goal only (the executor's build_handler parameter stays the same), or 'library' to start a tree of the executor's behavior library (select it with --entry-point). If a behavior resource identity is given as a positional argument, override the associated build handler",
             metavar="<namespace>::<class_name>",
         )
-        build_handler_arg.completer = PrefixFilteredChoicesCompleter(get_behavior_build_handler_plugins())
+        build_handler_arg.completer = PrefixFilteredChoicesCompleter(
+            [StartTreeExecutor.Goal.BUILD_HANDLER_LIBRARY] + list(get_behavior_build_handler_plugins())
+        )
         parser.add_argument(
             "--entry-point",
             type=str,
@@ -130,6 +136,11 @@ class SendVerb(VerbExtension):
 
     def main(self, *, args):
         """Main function for the send verb."""
+        print(
+            "Warning: 'ros2 behavior send' is deprecated and will be removed. Use 'ros2 behavior run --executor "
+            "<executor>' or 'ros2 behavior run --start-action <action>' instead.",
+            file=sys.stderr,
+        )
         if not (args.behavior or args.build_handler):
             raise argparse.ArgumentError(None, "Either a behavior resource or a build handler must be specified.")
 
@@ -144,7 +155,8 @@ class SendVerb(VerbExtension):
             entry_point = args.entry_point
         node_manifest = args.behavior.node_manifest if args.behavior else None
         if args.node_manifest:
-            node_manifest = args.node_manifest
+            # The argument is a node manifest resource, the behavior functions expect its manifest
+            node_manifest = args.node_manifest.node_manifest
 
         # Collect static parameters if specified
         static_params = {}
