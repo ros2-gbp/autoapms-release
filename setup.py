@@ -18,7 +18,7 @@ package_name = "auto_apms_ros2behavior"
 
 setup(
     name=package_name,
-    version="1.7.0",
+    version="1.8.0",
     packages=find_packages(exclude=["test"]),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
@@ -42,6 +42,7 @@ setup(
             "show = auto_apms_ros2behavior.verb.show:ShowVerb",
             "run = auto_apms_ros2behavior.verb.run:RunVerb",
             "send = auto_apms_ros2behavior.verb.send:SendVerb",
+            "set = auto_apms_ros2behavior.verb.set:SetVerb",
             "node = auto_apms_ros2behavior.verb.node:NodeVerb",
         ],
         "auto_apms_ros2behavior.verb.node": [
