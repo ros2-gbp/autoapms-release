@@ -25,6 +25,8 @@
 namespace auto_apms_behavior_tree
 {
 
+using StartTreeExecutorGoal = auto_apms_interfaces::action::StartTreeExecutor::Goal;
+
 TreeExecutorNode::TreeExecutorNode(
   rclcpp::Node::SharedPtr node_ptr, const std::string & start_action_name, Options options)
 : ActionBasedTreeExecutorNode<auto_apms_interfaces::action::StartTreeExecutor>(
@@ -84,18 +86,21 @@ bool TreeExecutorNode::shouldAcceptGoal(
 
 TreeConstructor TreeExecutorNode::getTreeConstructorFromGoal(std::shared_ptr<const TriggerGoal> goal_ptr)
 {
-  if (!goal_ptr->build_handler.empty()) {
-    if (executor_param_listener_.get_params().allow_other_build_handlers) {
-      loadBuildHandler(goal_ptr->build_handler);
-    } else if (goal_ptr->build_handler != current_build_handler_name_) {
+  // The build handler alias selects a tree of the behavior library instead of building one
+  if (goal_ptr->build_handler == StartTreeExecutorGoal::BUILD_HANDLER_LIBRARY) {
+    if (!goal_ptr->build_request.empty()) {
       throw exceptions::TreeExecutorError(
-        "Current tree build handler '" + current_build_handler_name_ +
-        "' must not change since the 'Allow other build handlers' option is disabled.");
+        "A goal with build handler '" + StartTreeExecutorGoal::BUILD_HANDLER_LIBRARY +
+        "' starts a tree of the behavior library and must not contain a build request. Select the tree with the "
+        "entry point.");
     }
+    return makeTreeConstructorFromLibrary(goal_ptr->entry_point, core::NodeManifest::decode(goal_ptr->node_manifest));
   }
 
-  core::NodeManifest node_manifest = core::NodeManifest::decode(goal_ptr->node_manifest);
-  return makeTreeConstructor(goal_ptr->build_request, goal_ptr->entry_point, node_manifest);
+  // Another build handler serves this goal only. The build_handler parameter is the only way to change the default.
+  return makeTreeConstructorWithBuildHandler(
+    goal_ptr->build_handler, goal_ptr->build_request, goal_ptr->entry_point,
+    core::NodeManifest::decode(goal_ptr->node_manifest));
 }
 
 void TreeExecutorNode::onAcceptedGoal(std::shared_ptr<TriggerGoalHandle> goal_handle_ptr)
@@ -165,6 +170,7 @@ void TreeExecutorNode::onGoalExecutionTermination(const ExecutionResult & result
     case ExecutionResult::TREE_FAILED:
       result_ptr->tree_result = TriggerResult::TREE_RESULT_FAILURE;
       result_ptr->message = "Tree execution finished with status FAILURE";
+      if (!getFailureReason().empty()) result_ptr->message += ": " + getFailureReason();
       context.abort();
       break;
     case ExecutionResult::TERMINATED_PREMATURELY:
@@ -180,6 +186,7 @@ void TreeExecutorNode::onGoalExecutionTermination(const ExecutionResult & result
     case ExecutionResult::ERROR:
       result_ptr->tree_result = TriggerResult::TREE_RESULT_NOT_SET;
       result_ptr->message = "An unexpected error occurred during tree execution";
+      if (!getFailureReason().empty()) result_ptr->message += ": " + getFailureReason();
       context.abort();
       break;
     default:
