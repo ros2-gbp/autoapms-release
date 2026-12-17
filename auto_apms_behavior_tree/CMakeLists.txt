@@ -8,6 +8,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(geometry_msgs REQUIRED)
@@ -32,6 +33,8 @@ set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_DEFAULT_NAME "tree_executor")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_START_ACTION_NAME_SUFFIX "/start")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_COMMAND_ACTION_NAME_SUFFIX "/cmd")
 set(_AUTO_APMS_BEHAVIOR_TREE__CLEAR_BLACKBOARD_SERVICE_NAME_SUFFIX "/clear_blackboard")
+set(_AUTO_APMS_BEHAVIOR_TREE__SET_BEHAVIOR_SERVICE_NAME_SUFFIX "/set_behavior")
+set(_AUTO_APMS_BEHAVIOR_TREE__GET_BEHAVIOR_LIBRARY_SERVICE_NAME_SUFFIX "/get_behavior_library")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_OTHER_BUILD_HANDLERS "allow_other_build_handlers")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_DYNAMIC_BLACKBOARD "allow_dynamic_blackboard")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_DYNAMIC_SCRIPTING_ENUMS "allow_dynamic_scripting_enums")
@@ -41,6 +44,7 @@ set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_BUILD_HANDLER "build_handler")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_TICK_RATE "tick_rate")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_GROOT2_PORT "groot2_port")
 set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_STATE_CHANGE_LOGGER "state_change_logger")
+set(_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_PRELOAD_BEHAVIORS "preload_behaviors")
 
 # Builtin behavior tree node names
 set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_LOGGER "Logger")
@@ -61,6 +65,7 @@ set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_SET_PARAMETER_BOOL_VEC "SetParam
 set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_SET_PARAMETER_INT_VEC "SetParameterIntVec")
 set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_SET_PARAMETER_DOUBLE_VEC "SetParameterDoubleVec")
 set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_SET_PARAMETER_STRING_VEC "SetParameterStringVec")
+set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_SET_PARAMETERS_FROM_FILE "SetParametersFromFile")
 set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_GET_PARAMETER "GetParameter")
 set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_GET_PARAMETER_BOOL "GetParameterBool")
 set(_AUTO_APMS_BEHAVIOR_TREE__BUILTIN_NODE_NAME_GET_PARAMETER_INT "GetParameterInt")
@@ -119,6 +124,8 @@ target_compile_definitions(${PROJECT_NAME} PUBLIC
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_START_ACTION_NAME_SUFFIX="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_START_ACTION_NAME_SUFFIX}"
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_COMMAND_ACTION_NAME_SUFFIX="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_COMMAND_ACTION_NAME_SUFFIX}"
   _AUTO_APMS_BEHAVIOR_TREE__CLEAR_BLACKBOARD_SERVICE_NAME_SUFFIX="${_AUTO_APMS_BEHAVIOR_TREE__CLEAR_BLACKBOARD_SERVICE_NAME_SUFFIX}"
+  _AUTO_APMS_BEHAVIOR_TREE__SET_BEHAVIOR_SERVICE_NAME_SUFFIX="${_AUTO_APMS_BEHAVIOR_TREE__SET_BEHAVIOR_SERVICE_NAME_SUFFIX}"
+  _AUTO_APMS_BEHAVIOR_TREE__GET_BEHAVIOR_LIBRARY_SERVICE_NAME_SUFFIX="${_AUTO_APMS_BEHAVIOR_TREE__GET_BEHAVIOR_LIBRARY_SERVICE_NAME_SUFFIX}"
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_OTHER_BUILD_HANDLERS="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_OTHER_BUILD_HANDLERS}"
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_DYNAMIC_BLACKBOARD="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_DYNAMIC_BLACKBOARD}"
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_DYNAMIC_SCRIPTING_ENUMS="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_DYNAMIC_SCRIPTING_ENUMS}"
@@ -128,6 +135,7 @@ target_compile_definitions(${PROJECT_NAME} PUBLIC
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_TICK_RATE="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_TICK_RATE}"
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_GROOT2_PORT="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_GROOT2_PORT}"
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_STATE_CHANGE_LOGGER="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_STATE_CHANGE_LOGGER}"
+  _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_PRELOAD_BEHAVIORS="${_AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_PRELOAD_BEHAVIORS}"
 )
 target_link_libraries(${PROJECT_NAME} PUBLIC
   rclcpp::rclcpp
@@ -177,6 +185,7 @@ add_library(${PROJECT_NAME}_behavior_tree_nodes SHARED
   "src/node/start_executor.cpp"
   "src/node/command_executor.cpp"
   "src/node/set_parameter.cpp"
+  "src/node/set_parameters_from_file.cpp"
   "src/node/get_parameter.cpp"
   "src/node/has_parameter.cpp"
   "src/node/set_bool.cpp"
@@ -195,6 +204,7 @@ target_include_directories(${PROJECT_NAME}_behavior_tree_nodes PRIVATE
 target_link_libraries(${PROJECT_NAME}_behavior_tree_nodes PUBLIC
   executor_params
   rclcpp::rclcpp
+  ament_index_cpp::ament_index_cpp
   ${rcl_interfaces_TARGETS}
   ${std_srvs_TARGETS}
   ${geometry_msgs_TARGETS}
@@ -223,6 +233,7 @@ auto_apms_behavior_tree_register_nodes(${PROJECT_NAME}_behavior_tree_nodes
   "${PROJECT_NAME}::SetParameterIntVec"
   "${PROJECT_NAME}::SetParameterDoubleVec"
   "${PROJECT_NAME}::SetParameterStringVec"
+  "${PROJECT_NAME}::SetParametersFromFile"
   "${PROJECT_NAME}::GetParameter"
   "${PROJECT_NAME}::GetParameterBool"
   "${PROJECT_NAME}::GetParameterInt"
@@ -330,6 +341,7 @@ install(
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(
   rclcpp
+  ament_index_cpp
   rclcpp_action
   std_srvs
   auto_apms_util
@@ -360,6 +372,16 @@ if(BUILD_TESTING)
     NODE_MANIFEST "test/resource/test_node_manifest.yaml"
   )
 
+  # Register a tree with a node manifest file (not a manifest identity) next to a manifest identity, so the node
+  # metadata of the tree is generated during the build. The alias of a tree contains '::' (<file_stem>::<tree_name>),
+  # which must not end up in the names of the generated files and targets.
+  auto_apms_behavior_tree_register_trees(
+    "test/resource/local_manifest_tree.xml"
+    NODE_MANIFEST
+    "test/resource/test_node_manifest.yaml"
+    "auto_apms_behavior_tree::behavior_tree_nodes"
+  )
+
   ament_add_gtest(${PROJECT_NAME}_unit_tests
     "test/unit/build_handler.cpp"
     "test/unit/node_registration.cpp"
@@ -376,6 +398,10 @@ if(BUILD_TESTING)
 
   ament_add_gtest(${PROJECT_NAME}_integration_tests
     "test/integration/tree_execution.cpp"
+    "test/integration/parameter_node_target.cpp"
+    "test/integration/set_parameters_from_file.cpp"
+    "test/integration/behavior_library.cpp"
+    "test/integration/failure_reason.cpp"
   )
   target_link_libraries(${PROJECT_NAME}_integration_tests ${PROJECT_NAME})
 endif()
