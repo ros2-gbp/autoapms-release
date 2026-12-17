@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.12)
 project(auto_apms_interfaces)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -19,6 +19,7 @@ set(EXAMPLE_SOURCES
 set(MESSAGE_SOURCES
 )
 set(SERVICE_SOURCES
+  "srv/GetBehaviorLibrary.srv"
   "srv/SetBehavior.srv"
 )
 set(ACTION_SOURCES
