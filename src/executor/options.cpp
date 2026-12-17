@@ -36,6 +36,18 @@ TreeExecutorNodeOptions & TreeExecutorNodeOptions::enableClearBlackboardService(
   return *this;
 }
 
+TreeExecutorNodeOptions & TreeExecutorNodeOptions::enableSetBehaviorService(bool enable)
+{
+  enable_set_behavior_service_ = enable;
+  return *this;
+}
+
+TreeExecutorNodeOptions & TreeExecutorNodeOptions::enableGetBehaviorLibraryService(bool enable)
+{
+  enable_get_behavior_library_service_ = enable;
+  return *this;
+}
+
 TreeExecutorNodeOptions & TreeExecutorNodeOptions::enableScriptingEnumParameters(bool from_overrides, bool dynamic)
 {
   scripting_enum_parameters_from_overrides_ = from_overrides;
@@ -62,6 +74,13 @@ TreeExecutorNodeOptions & TreeExecutorNodeOptions::setDefaultBuildHandler(const 
   return *this;
 }
 
+TreeExecutorNodeOptions & TreeExecutorNodeOptions::setDefaultPreloadBehaviors(
+  const std::vector<std::string> & behaviors)
+{
+  default_preload_behaviors_ = behaviors;
+  return *this;
+}
+
 TreeExecutorNodeOptions & TreeExecutorNodeOptions::setCommandActionName(const std::string & name)
 {
   command_action_name_ = name;
@@ -71,6 +90,18 @@ TreeExecutorNodeOptions & TreeExecutorNodeOptions::setCommandActionName(const st
 TreeExecutorNodeOptions & TreeExecutorNodeOptions::setClearBlackboardServiceName(const std::string & name)
 {
   clear_blackboard_service_name_ = name;
+  return *this;
+}
+
+TreeExecutorNodeOptions & TreeExecutorNodeOptions::setSetBehaviorServiceName(const std::string & name)
+{
+  set_behavior_service_name_ = name;
+  return *this;
+}
+
+TreeExecutorNodeOptions & TreeExecutorNodeOptions::setGetBehaviorLibraryServiceName(const std::string & name)
+{
+  get_behavior_library_service_name_ = name;
   return *this;
 }
 
