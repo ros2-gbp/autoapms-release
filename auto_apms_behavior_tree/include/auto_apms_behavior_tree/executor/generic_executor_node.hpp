@@ -15,12 +15,17 @@
 #pragma once
 
 #include "auto_apms_behavior_tree/build_handler/build_handler_loader.hpp"
+#include "auto_apms_behavior_tree/executor/behavior_spec.hpp"
 #include "auto_apms_behavior_tree/executor/executor_base.hpp"
 #include "auto_apms_behavior_tree/executor/options.hpp"
 #include "auto_apms_behavior_tree/executor_params.hpp"
+#include "auto_apms_behavior_tree_core/behavior.hpp"
 #include "auto_apms_behavior_tree_core/builder.hpp"
 #include "auto_apms_behavior_tree_core/node/node_registration_loader.hpp"
 #include "auto_apms_interfaces/action/command_tree_executor.hpp"
+#include "auto_apms_interfaces/action/start_tree_executor.hpp"
+#include "auto_apms_interfaces/srv/get_behavior_library.hpp"
+#include "auto_apms_interfaces/srv/set_behavior.hpp"
 #include "auto_apms_util/action_context.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_srvs/srv/trigger.hpp"
@@ -37,7 +42,8 @@ static const std::vector<std::string> TREE_EXECUTOR_EXPLICITLY_ALLOWED_PARAMETER
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_BUILD_HANDLER,
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_TICK_RATE,
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_GROOT2_PORT,
-  _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_STATE_CHANGE_LOGGER};
+  _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_STATE_CHANGE_LOGGER,
+  _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_PRELOAD_BEHAVIORS};
 
 static const std::vector<std::string> TREE_EXECUTOR_EXPLICITLY_ALLOWED_PARAMETERS_WHILE_BUSY{
   _AUTO_APMS_BEHAVIOR_TREE__EXECUTOR_PARAM_ALLOW_DYNAMIC_BLACKBOARD,
@@ -52,9 +58,11 @@ static const std::vector<std::string> TREE_EXECUTOR_EXPLICITLY_ALLOWED_PARAMETER
  * - CommandTreeExecutor action interface (pause, resume, halt, terminate)
  * - Parameter/blackboard synchronization
  * - Scripting enum parameters
+ * - A behavior library: trees that are set beforehand (SetBehavior service or GenericTreeExecutorNode::setBehavior)
+ *   and started later by name
  *
  * Derived classes can trigger the behavior tree execution by calling GenericTreeExecutorNode::startExecution with a
- * build request or a TreeConstructor directly.
+ * build request or a TreeConstructor directly, or GenericTreeExecutorNode::startExecutionFromLibrary.
  */
 class GenericTreeExecutorNode : public TreeExecutorBase
 {
@@ -67,7 +75,8 @@ public:
   inline static const std::string SCRIPTING_ENUM_PARAM_PREFIX = "enum";
   inline static const std::string BLACKBOARD_PARAM_PREFIX = "bb";
 
-  /// Value indicating that no build handler is loaded.
+  /// Value indicating that no build handler is loaded. Same as the StartTreeExecutor goal constant
+  /// `BUILD_HANDLER_NONE` (a literal, since static members of generated messages may be initialized later).
   inline static const std::string PARAM_VALUE_NO_BUILD_HANDLER = "none";
 
   /**
@@ -108,15 +117,105 @@ public:
     const std::string & build_request, const std::string & entry_point = "",
     const core::NodeManifest & node_manifest = {});
 
+  /**
+   * @brief Start a behavior tree of the behavior library.
+   * @param entry_point Tree to start, optionally with initial blackboard values (`MyTree(key=value,...)`). If empty,
+   * the entry point of the behavior that was set last is used.
+   * @param node_manifest Additional behavior tree nodes to load.
+   * @return Shared future that completes once executing the tree is finished or an error occurs.
+   */
+  std::shared_future<ExecutionResult> startExecutionFromLibrary(
+    const std::string & entry_point = "", const core::NodeManifest & node_manifest = {});
+
+  /* Behavior library */
+
+  /**
+   * @brief Add the trees of a build request to the behavior library.
+   *
+   * The current build handler builds the trees, so the build request has the same format as for startExecution. Trees
+   * with the same names as trees already in the library replace them; other trees are kept. The library is verified as
+   * a whole: a tree may refer to trees that were set before or are set with it, but not to trees that are unknown. If
+   * anything fails, the library is left unchanged.
+   *
+   * Blackboard values that the build handler sets while building are not kept. Pass them with the entry point when
+   * starting the tree instead.
+   * @param build_request Request that specifies how to build the behavior trees.
+   * @param entry_point Entry point that startExecutionFromLibrary uses when called without one. If empty, the root
+   * tree of the build request.
+   * @param node_manifest Behavior tree nodes the trees use.
+   * @return Names of the trees that were added or replaced.
+   * @throw exceptions::TreeBuildError if the build handler rejects the request or the trees are invalid.
+   */
+  std::vector<std::string> setBehavior(
+    const std::string & build_request, const std::string & entry_point = "",
+    const core::NodeManifest & node_manifest = {});
+
+  /**
+   * @brief Add the trees of a tree document to the behavior library.
+   *
+   * Same as the overload taking a build request, for trees that are already available as a document.
+   * @param doc Tree document with the trees to add. Its registered nodes are added to the library.
+   * @param entry_point Entry point that startExecutionFromLibrary uses when called without one. If empty, the root
+   * tree of @p doc, or the previous entry point if @p doc doesn't specify a root tree.
+   * @return Names of the trees that were added or replaced.
+   * @throw exceptions::TreeBuildError if the trees are invalid.
+   */
+  std::vector<std::string> setBehavior(const core::TreeDocument & doc, const std::string & entry_point = "");
+
+  /**
+   * @brief Add the trees of an installed behavior resource to the behavior library.
+   *
+   * The behavior is built with its default build handler, which doesn't change the build handler that is currently
+   * loaded. If the behavior has no default build handler, the current one is used. The `preload_behaviors` parameter
+   * uses this method to preload behaviors at startup.
+   * @param behavior Behavior resource to add.
+   * @return Names of the trees that were added or replaced.
+   * @throw exceptions::TreeBuildError if the behavior can't be built or its trees are invalid.
+   */
+  std::vector<std::string> setBehavior(const core::BehaviorResource & behavior);
+
+  /**
+   * @brief Add the trees of a build request to the behavior library using a specific build handler.
+   *
+   * If @p build_handler_name is empty or names the build handler that is currently loaded, that instance is used.
+   * Otherwise, a temporary instance builds the trees, so the loaded build handler doesn't change. The SetBehavior
+   * service uses this method.
+   * @param build_handler_name Fully qualified class name of the build handler. Empty for the current one.
+   * @param build_request Request that specifies how to build the behavior trees.
+   * @param entry_point Entry point that startExecutionFromLibrary uses when called without one.
+   * @param node_manifest Behavior tree nodes the trees use.
+   * @return Names of the trees that were added or replaced.
+   * @throw exceptions::TreeBuildError if the build handler is unknown, rejects the request or the trees are invalid, or
+   * if another build handler is requested while the `Allow other build handlers` option is disabled.
+   */
+  std::vector<std::string> setBehaviorWithBuildHandler(
+    const std::string & build_handler_name, const std::string & build_request, const std::string & entry_point,
+    const core::NodeManifest & node_manifest);
+
+  /**
+   * @brief Get the behavior library.
+   * @return Tree document holding all trees that have been set.
+   */
+  const core::TreeDocument & getBehaviorLibrary() const;
+
+  /**
+   * @brief Remove all trees from the behavior library.
+   */
+  void clearBehaviorLibrary();
+
 protected:
   /* Virtual methods to be overridden by derived classes */
 
   /**
    * @brief Callback invoked before building the behavior tree.
    *
-   * @note This hook is only used in the TreeConstructor returned by GenericTreeExecutorNode::makeTreeConstructor.
-   * Remember that if you pass a custom TreeConstructor directly to TreeExecutorBase::startExecution, you bypass this
-   * hook if you don't explicitly include it.
+   * Together with GenericTreeExecutorNode::postBuild, this is the place to link the tree to memory outside of it, e.g.
+   * objects owned by the executor. Build handlers should not provide such memory.
+   *
+   * @note This hook is used in the TreeConstructor returned by GenericTreeExecutorNode::makeTreeConstructor,
+   * GenericTreeExecutorNode::makeTreeConstructorWithBuildHandler and
+   * GenericTreeExecutorNode::makeTreeConstructorFromLibrary. Remember that if you pass a custom TreeConstructor
+   * directly to TreeExecutorBase::startExecution, you bypass this hook if you don't explicitly include it.
    * @param builder Tree builder to be configured.
    * @param build_request Behavior build request.
    * @param entry_point Single point of entry for behavior execution.
@@ -130,9 +229,13 @@ protected:
   /**
    * @brief Callback invoked after the behavior tree has been instantiated.
    *
-   * @note This hook is only used in the TreeConstructor returned by GenericTreeExecutorNode::makeTreeConstructor.
-   * Remember that if you pass a custom TreeConstructor directly to TreeExecutorBase::startExecution, you bypass this
-   * hook if you don't explicitly include it.
+   * Together with GenericTreeExecutorNode::preBuild, this is the place to link the tree to memory outside of it, e.g.
+   * objects owned by the executor. Build handlers should not provide such memory.
+   *
+   * @note This hook is used in the TreeConstructor returned by GenericTreeExecutorNode::makeTreeConstructor,
+   * GenericTreeExecutorNode::makeTreeConstructorWithBuildHandler and
+   * GenericTreeExecutorNode::makeTreeConstructorFromLibrary. Remember that if you pass a custom TreeConstructor
+   * directly to TreeExecutorBase::startExecution, you bypass this hook if you don't explicitly include it.
    * @param tree Behavior tree that has been created and is about to be executed.
    */
   virtual void postBuild(Tree & tree);
@@ -184,12 +287,6 @@ public:
     const std::map<std::string, rclcpp::ParameterValue> & value_map, bool simulate = false);
 
   /**
-   * @brief Load a particular behavior tree build handler plugin.
-   * @param name Fully qualified name of the build handler class. Set to `"none"` to unload.
-   */
-  void loadBuildHandler(const std::string & name);
-
-  /**
    * @brief Create a callback that builds a behavior tree according to a specific request.
    *
    *
@@ -201,6 +298,55 @@ public:
   TreeConstructor makeTreeConstructor(
     const std::string & build_request, const std::string & entry_point = "",
     const core::NodeManifest & node_manifest = {});
+
+  /**
+   * @brief Get the name of the build handler that is currently loaded (the `build_handler` parameter).
+   * @return Fully qualified class name of the build handler, or `none`.
+   */
+  const std::string & getBuildHandlerName() const;
+
+  /**
+   * @brief Create a callback that builds a behavior tree using a specific build handler.
+   *
+   * If @p build_handler_name is empty or names the build handler that is currently loaded, this is the same as
+   * makeTreeConstructor. `library` starts a tree of the behavior library and `none` builds without a build handler.
+   * Otherwise, a temporary instance of the build handler serves this request only, so the loaded build handler (the
+   * `build_handler` parameter) doesn't change.
+   * @param build_handler_name Fully qualified class name of the build handler. Empty for the current one.
+   * @param build_request Request that specifies how to build the behavior tree.
+   * @param entry_point Single point of entry for behavior execution.
+   * @param node_manifest Behavior tree node manifest.
+   * @return Callback for creating the behavior tree.
+   * @throw exceptions::TreeBuildError if the build handler is unknown or rejects the request, or if another build
+   * handler is requested while the `Allow other build handlers` option is disabled.
+   */
+  TreeConstructor makeTreeConstructorWithBuildHandler(
+    const std::string & build_handler_name, const std::string & build_request, const std::string & entry_point = "",
+    const core::NodeManifest & node_manifest = {});
+
+  /**
+   * @brief Create a callback that builds the behavior tree described by a behavior specification.
+   *
+   * Decodes the node manifest of @p spec and passes the specification on to makeTreeConstructorWithBuildHandler.
+   * @param spec Behavior to build.
+   * @return Callback for creating the behavior tree.
+   * @throw exceptions::TreeBuildError if the build handler is unknown or rejects the request, or if another build
+   * handler is requested while the `Allow other build handlers` option is disabled.
+   */
+  TreeConstructor makeTreeConstructor(const BehaviorSpec & spec);
+
+  /**
+   * @brief Create a callback that builds a behavior tree of the behavior library.
+   *
+   * The callback uses a copy of the library, so trees that are set afterwards don't affect it.
+   * @param entry_point Tree to build, optionally with initial blackboard values (`MyTree(key=value,...)`). If empty,
+   * the entry point of the behavior that was set last is used.
+   * @param node_manifest Additional behavior tree nodes to load.
+   * @return Callback for creating the behavior tree.
+   * @throw exceptions::TreeBuildError if the library is empty or doesn't contain the requested tree.
+   */
+  TreeConstructor makeTreeConstructorFromLibrary(
+    const std::string & entry_point = "", const core::NodeManifest & node_manifest = {});
 
   /**
    * @brief Create a tree builder for building the behavior tree.
@@ -228,7 +374,39 @@ private:
     std::shared_ptr<CommandActionContext::GoalHandle> goal_handle_ptr);
   void handle_command_accept_(std::shared_ptr<CommandActionContext::GoalHandle> goal_handle_ptr);
 
+  void handle_set_behavior_(
+    const std::shared_ptr<auto_apms_interfaces::srv::SetBehavior::Request> request,
+    std::shared_ptr<auto_apms_interfaces::srv::SetBehavior::Response> response);
+
+  void checkOtherBuildHandlerAllowed(const std::string & name) const;
+
+  Tree constructTree(
+    TreeBuildHandler * build_handler_ptr, const std::string & build_request, const std::string & entry_point,
+    const core::NodeManifest & node_manifest, TreeBlackboardSharedPtr bb_ptr);
+
+  std::vector<std::string> buildAndSetBehavior(
+    TreeBuildHandler & build_handler, const std::string & build_handler_name, const std::string & build_request,
+    const std::string & entry_point, const core::NodeManifest & node_manifest);
+
 protected:
+  /**
+   * @brief Load a particular behavior tree build handler plugin as the executor's build handler.
+   *
+   * The executor calls this when the `build_handler` parameter changes. Set that parameter instead of calling this
+   * directly, so the parameter reflects the loaded build handler.
+   * @param name Fully qualified name of the build handler class. Set to `"none"` to unload.
+   */
+  void loadBuildHandler(const std::string & name);
+
+  /**
+   * @brief Create a temporary instance of a build handler that doesn't replace the loaded one.
+   * @param name Fully qualified name of the build handler class.
+   * @return New build handler instance.
+   * @throw exceptions::TreeBuildError if the build handler is unknown or can't be created, or if the `Allow other build
+   * handlers` option is disabled.
+   */
+  TreeBuildHandler::UniquePtr createTemporaryBuildHandler(const std::string & name);
+
   const Options executor_options_;
   ExecutorParameterListener executor_param_listener_;
 
@@ -239,6 +417,8 @@ protected:
   std::string current_build_handler_name_;
   std::map<std::string, int> scripting_enums_;
   std::map<std::string, rclcpp::ParameterValue> translated_global_blackboard_entries_;
+  std::unique_ptr<core::TreeDocument> behavior_library_ptr_;
+  std::string behavior_library_entry_point_;
 
 private:
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr on_set_parameters_callback_handle_ptr_;
@@ -251,6 +431,10 @@ private:
 
   // Clear blackboard service (optional)
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr clear_blackboard_service_ptr_;
+
+  // Set behavior service (optional)
+  rclcpp::Service<auto_apms_interfaces::srv::SetBehavior>::SharedPtr set_behavior_service_ptr_;
+  rclcpp::Service<auto_apms_interfaces::srv::GetBehaviorLibrary>::SharedPtr get_behavior_library_service_ptr_;
 };
 
 }  // namespace auto_apms_behavior_tree
